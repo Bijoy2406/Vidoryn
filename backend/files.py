@@ -5,8 +5,8 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Response
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 
 TEMP_ROOT = Path(tempfile.gettempdir()) / "yt_downloader_jobs"
@@ -39,14 +39,21 @@ def delete_job_dir(file_id: str) -> None:
     shutil.rmtree(TEMP_ROOT / file_id, ignore_errors=True)
 
 
+def _not_found() -> JSONResponse:
+    return JSONResponse(
+        status_code=404,
+        content={"error": {"code": "not_found", "message": "File not found or already downloaded."}},
+    )
+
+
 @router.get("/api/files/{file_id}")
-def serve_file(file_id: str) -> FileResponse:
+def serve_file(file_id: str) -> Response:
     # Strict id check doubles as path-traversal protection.
     if not _FILE_ID_RE.fullmatch(file_id):
-        raise HTTPException(status_code=404, detail="Not found")
+        return _not_found()
     path = find_output_file(file_id)
     if path is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        return _not_found()
     return FileResponse(
         path,
         filename=path.name,
