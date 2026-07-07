@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react";
 import DownloadProgress from "@/components/DownloadProgress";
-import EditPanel from "@/components/EditPanel";
 import UrlForm from "@/components/UrlForm";
 import VideoInfoCard from "@/components/VideoInfoCard";
 import { BACKEND_URL } from "@/lib/config";
@@ -25,7 +24,6 @@ function toError(code: string, message: string): UiError {
 }
 
 export default function Home() {
-  const [tab, setTab] = useState<"download" | "edit">("download");
   const [url, setUrl] = useState("");
   const [fetching, setFetching] = useState(false);
   const [info, setInfo] = useState<VideoInfo | null>(null);
@@ -116,67 +114,24 @@ export default function Home() {
           </p>
         </header>
 
-        <div className="flex rounded-lg border border-slate-700 p-1 text-sm font-medium">
-          {(["download", "edit"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => {
-                setError(null);
-                setTab(t);
-              }}
-              className={`flex-1 rounded-md px-3 py-2 ${
-                tab === t ? "bg-sky-600" : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              {t === "download" ? "Download" : "Audio editor"}
-            </button>
-          ))}
-        </div>
+        <UrlForm disabled={fetching || job !== null} onSubmit={fetchInfo} />
 
-        {tab === "download" ? (
-          <>
-            <UrlForm disabled={fetching || job !== null} onSubmit={fetchInfo} />
-
-            {fetching && (
-              <p className="animate-pulse text-center text-slate-400">Fetching video info…</p>
-            )}
-
-            {error && (
-              <div className="rounded-lg border border-red-800 bg-red-950/60 p-4">
-                <p className="font-semibold text-red-300">{error.headline}</p>
-                <p className="mt-1 break-words text-sm text-red-400">{error.detail}</p>
-              </div>
-            )}
-
-            {info && !job && !fetching && (
-              <VideoInfoCard info={info} onDownload={beginDownload} />
-            )}
-
-            {job && (
-              <DownloadProgress
-                job={job}
-                onReset={reset}
-                onEditInEditor={(fileId) => {
-                  setTab("edit");
-                  setError(null);
-                  (window as unknown as { __ytEditImport?: (id: string) => void })
-                    .__ytEditImport?.(fileId);
-                }}
-              />
-            )}
-          </>
-        ) : (
-          <>
-            {error && (
-              <div className="rounded-lg border border-red-800 bg-red-950/60 p-4">
-                <p className="font-semibold text-red-300">{error.headline}</p>
-                <p className="mt-1 break-words text-sm text-red-400">{error.detail}</p>
-              </div>
-            )}
-            <EditPanel />
-          </>
+        {fetching && (
+          <p className="animate-pulse text-center text-slate-400">Fetching video info…</p>
         )}
+
+        {error && (
+          <div className="rounded-lg border border-red-800 bg-red-950/60 p-4">
+            <p className="font-semibold text-red-300">{error.headline}</p>
+            <p className="mt-1 break-words text-sm text-red-400">{error.detail}</p>
+          </div>
+        )}
+
+        {info && !job && !fetching && (
+          <VideoInfoCard info={info} onDownload={beginDownload} />
+        )}
+
+        {job && <DownloadProgress job={job} onReset={reset} />}
       </div>
     </main>
   );

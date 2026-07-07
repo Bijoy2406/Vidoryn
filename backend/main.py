@@ -1,27 +1,21 @@
 """FastAPI app: CORS, route wiring, startup purge."""
 import asyncio
-import shutil
-import uuid
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from yt_dlp.utils import DownloadError
 
 import downloader
-import editor
 import files
 import ws
-import ws_edit
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     files.purge_temp_root()
-    ws_edit.purge_uploads()
     yield
 
 
@@ -36,48 +30,6 @@ app.add_middleware(
 
 app.include_router(files.router)
 app.include_router(ws.router)
-app.include_router(ws_edit.router)
-
-
-@app.post("/api/edit/import/{file_id}")
-async def import_downloaded_file(file_id: str) -> JSONResponse:
-    """Copy a previously-downloaded file (by file_id) into the upload store.
-
-    Lets users jump straight from a finished download into the editor
-    without re-uploading the file from disk.
-    """
-    source = files.find_output_file(file_id)
-    if source is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"error": {"code": "not_found",
-                              "message": "Download not found or already served."}},
-        )
-
-    upload_id = uuid.uuid4().hex
-    dest = ws_edit.UPLOAD_ROOT / f"{upload_id}{source.suffix.lower()}"
-    shutil.copy2(source, dest)
-    try:
-        meta = editor.probe_audio(dest)
-    except Exception as exc:
-        dest.unlink(missing_ok=True)
-        raise HTTPException(
-            status_code=400,
-            detail={"error": {"code": "invalid_audio", "message": str(exc)}},
-        )
-    return JSONResponse(
-        status_code=201,
-        content={
-            "upload_id": upload_id,
-            "filename": dest.name,
-            "display_name": source.name,
-            "size": dest.stat().st_size,
-            "duration": meta["duration"],
-            "sample_rate": meta["sample_rate"],
-            "channels": meta["channels"],
-            "codec": meta["codec"],
-        },
-    )
 
 
 class InfoRequest(BaseModel):

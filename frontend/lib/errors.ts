@@ -6,10 +6,4 @@ export const ERROR_HEADLINES: Record<string, string> = {
   network: "Network problem",
   invalid_request: "Invalid request",
   unknown: "Something went wrong",
-  // editor / upload
-  invalid_format: "Unsupported audio type",
-  empty_file: "Uploaded file is empty",
-  invalid_audio: "That file isn't a valid audio file",
-  upload_not_found: "Upload not found — try uploading again",
-  edit_failed: "The audio editor couldn't complete that action",
 };
