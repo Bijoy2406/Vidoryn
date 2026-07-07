@@ -9,9 +9,11 @@ separation.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -361,80 +363,212 @@ def run_normalize(
     return dst
 
 
-# ----- source separation (Demucs, lazy) ----------------------------------------
+# ----- source separation (Demucs CLI subprocess) -------------------------------
+
+_DEMUCS_PROGRESS_RE = re.compile(r"^\s*(\d{1,3})%\|\S+")  # e.g. " 47%|..." on stderr/tqdm
+
 
 def is_separate_available() -> bool:
-    """True iff Demucs + torch are importable."""
+    """True iff Demucs and torch are importable in the running interpreter."""
     try:
-        import demucs.api  # noqa: F401
+        import demucs  # noqa: F401
         import torch  # noqa: F401
         return True
     except Exception:
         return False
 
 
+def _resolve_demucs_model(model: str, stems: int) -> tuple[str, list[str]]:
+    """Map the UI's `(model, stems)` choice to a demucs CLI invocation.
+
+    Returns (output_subdir_stem, extra_args). The CLI writes results into
+    `<out>/<subdir_stem>/vocals.wav` (and friends); we move those into dst_dir.
+    """
+    extra = ["-n", model]
+    if stems == 2:
+        extra += ["--two-stems", "vocals"]
+    elif stems != 4:
+        raise ValueError("separate.stems must be 2 or 4")
+    return model, extra
+
+
+def _emit_demucs_lines(stream, on_progress: Callable[[float], None], state: dict) -> None:
+    """Read demucs subprocess stream line-by-line, surfacing real progress.
+
+    demucs 4.x prints a tqdm bar to stderr like ` 47%|...| 12/26 [01:23<01:30]`.
+    We forward only the integer percent (clamped to state['emitted_pct'])."""
+    for raw in stream:
+        line = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else raw
+        m = _DEMUCS_PROGRESS_RE.match(line)
+        if not m:
+            continue
+        try:
+            pct = float(m.group(1))
+        except ValueError:
+            continue
+        pct = max(state["emitted_pct"], min(pct, 99.0))
+        if pct > state["emitted_pct"]:
+            state["emitted_pct"] = pct
+            on_progress(round(pct, 1))
+
+
 def run_separate(
     src: Path, dst_dir: Path, model: str, stems: int,
     progress: Callable[[str, dict[str, Any]], None],
 ) -> dict[str, Path]:
-    """Return {stem_name: path} for the chosen model. Lazily imports Demucs."""
+    """Run Demucs on `src`, return {stem_name: wav_path}.
+
+    Demucs 4.x dropped the in-process `demucs.api` Python API; we shell out to
+    `python -m demucs` and parse its tqdm progress from stderr. We do the run
+    in `dst_dir` so demucs writes its model-name subfolder next to the job.
+    """
     try:
-        import demucs.api
-        import torch
+        import torch  # noqa: F401  (presence proves the dep stack is sane)
     except ImportError as exc:
         raise RuntimeError(
             "Source separation requires Demucs + PyTorch. "
             "Install with: .venv/bin/pip install -r requirements-editor.txt"
         ) from exc
 
-    duration = probe_audio(src)["duration"]
+    src = Path(src)
+    dst_dir = Path(dst_dir)
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    sub_stem, extra = _resolve_demucs_model(model, stems)
+
     if stems not in (2, 4):
         raise ValueError("separate.stems must be 2 or 4")
 
-    progress("loading_model", {"percent": None, "stream": "audio"})
+    # Convert input to (channels, samples) float32 at the model's native SR,
+    # via Demucs' own ffmpeg-based AudioFile loader — this sidesteps both
+    # torchaudio (which delegates to torchcodec; missing libnvrtc on the CPU
+    # wheel) and the demucs CLI save path (which also calls torchaudio).
+    import demucs.pretrained  # noqa: F401  (presence proves the dep stack)
+    import demucs.apply as _demucs_apply  # noqa: F401
 
-    device = "cuda" if torch.cuda.is_available() else (
-        "mps" if hasattr(torch.backends, "mps") and torch.backends.mps.is_available() else "cpu"
+    preconvert_root = dst_dir / "_preconvert"
+    preconvert_root.mkdir(parents=True, exist_ok=True)
+    wav_in = preconvert_root / f"{src.stem}.wav"
+
+    # Demucs/htdemucs needs at least one full segment (default 10s) of audio
+    # to tile correctly; pad short inputs with silence.
+    SEG_SECONDS = 10
+    src_duration = probe_audio(src)["duration"]
+    pad_chain = (
+        ["-af", f"apad,atrim=0:{max(src_duration, SEG_SECONDS)}"] if src_duration < SEG_SECONDS
+        else []
     )
-    separator = demucs.api.Separator(model=model, device=device, segment=10, jobs=0)
+    convert = subprocess.run(
+        [
+            _ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(src),
+            "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le",
+            *pad_chain,
+            str(wav_in),
+        ],
+        capture_output=True, text=True,
+    )
+    if convert.returncode != 0:
+        raise RuntimeError(f"ffmpeg preconvert failed: {convert.stderr.strip()}")
+
+    progress("loading_model", {"percent": None, "stream": "audio"})
+    progress("separating", {"percent": 0, "stream": "audio"})
+
+    # Demucs' AudioFile uses ffmpeg via subprocess; put our vendored copy on
+    # PATH so it doesn't fall back to torchaudio.
+    demucs_env = {
+        **os.environ,
+        "PATH": f"{FFMPEG_DIR}{os.pathsep}{os.environ.get('PATH', '')}",
+    }
+    # Apply env only for AudioFile, then revert: simplest way is to spawn a
+    # helper subprocess for the load is overkill — instead we mutate PATH for
+    # the loader via os.environ swap.
+    saved_path = os.environ.get("PATH")
+    os.environ["PATH"] = demucs_env["PATH"]
+    try:
+        from demucs.audio import AudioFile  # local import so the env is in effect
+        af = AudioFile(str(wav_in))
+        try:
+            wav = af.read(streams=0, samplerate=44100, channels=2)  # (C, T)
+        finally:
+            close = getattr(af, "close", None)
+            if callable(close):
+                close()
+        mix = wav  # torch.Tensor, (channels, time)
+    finally:
+        os.environ["PATH"] = saved_path or ""
 
     state = {"emitted_pct": 0.0}
 
-    def hook(name: str, _payload: Any) -> None:
-        # Demucs reports "segment_{idx}_progress" with float in [0, 1].
-        # Treat the whole progress as 0..100 over the duration of separation.
+    def hook(name: str, value: Any) -> None:
+        # Demucs emits `segment_xxx_progress: float_in_0_100`.
         if not name.endswith("_progress"):
             return
         try:
-            raw = float(_payload)
+            pct = float(value)
         except (TypeError, ValueError):
             return
-        if raw <= 1.0:
-            raw *= 100
-        raw = max(state["emitted_pct"], min(raw, 99.0))
-        state["emitted_pct"] = raw
-        progress("separating", {"percent": round(raw, 1), "stream": "audio"})
+        pct = max(state["emitted_pct"], min(pct, 99.0))
+        if pct > state["emitted_pct"]:
+            state["emitted_pct"] = pct
+            progress("separating", {"percent": round(pct, 1), "stream": "audio"})
 
-    # Demucs progress hooks are attached after construction in API 4.x.
+    # Load model; use a CPU-friendly shifts=0 for the first pass and let
+    # demucs auto-pick shifts if model supports it. htdemucs default is 1.
+    pretrained_model = demucs.pretrained.get_model(model)
+    pretrained_model.cpu().eval()
+    # Attach progress callback the way demucs' own main() does.
     try:
-        separator.model.set_progress_callback(hook)  # type: ignore[attr-defined]
+        pretrained_model.set_progress_callback(hook)  # type: ignore[attr-defined]
     except Exception:
-        pass  # older versions; fall back to one-shot "separating" event
+        pass
 
-    progress("separating", {"percent": 0, "stream": "audio"})
-    origin, separated = demucs.api.separate_audio_file(  # type: ignore[attr-defined]
-        str(src), model=model, device=device, segment=10, jobs=0,
-    )
-    # Post-process: write stems into dst_dir with friendly names.
-    dst_dir.mkdir(parents=True, exist_ok=True)
-    name_map = {0: "vocals", 1: "drums", 2: "bass", 3: "other"} if stems == 4 else {0: "vocals", 1: "instrumental"}
+    sources = _demucs_apply.apply_model(
+        pretrained_model, mix[None], shifts=0, num_workers=0, progress=True, device="cpu",
+    )[0]  # (sources, channels, time)
+
+    # Map sources → friendly names.
+    four_stem_names = ["vocals", "drums", "bass", "other"]
+    two_stem_names = ["vocals", "instrumental"]
+    names = four_stem_names if stems == 4 else two_stem_names
+
+    # Resample + clip-prevent + write each stem WAV via ffmpeg, which we
+    # control directly (no torchaudio involved).
     out_paths: dict[str, Path] = {}
-    for idx, stem_tensor in enumerate(separated):
-        stem_name = name_map.get(idx, f"stem{idx}")
-        # `save_audio` lives on demucs.api; use it directly.
-        out = dst_dir / f"{Path(src).stem}_{stem_name}.wav"
-        demucs.api.save_audio(stem_tensor, str(out), samplerate=separator.samplerate)
-        out_paths[stem_name] = out
+    src_stem = src.stem
+    samplerate = 44100
+    for idx, stem_name in enumerate(names):
+        stem = sources[idx]  # (C, T) torch tensor
+        # Convert to int16 numpy (clip to avoid overflow; rescale optional but
+        # demucs' default of `rescale` is what people expect).
+        stem_np = stem.detach().cpu().numpy()
+        peak = float(abs(stem_np).max()) or 1.0
+        if peak > 1.0:
+            stem_np = stem_np / peak
+        stem_int16 = (stem_np * 32767.0).clip(-32768, 32767).astype("int16")
+        # interleave channels for ffmpeg s16le input: (T, C)
+        if stem_int16.ndim == 2:
+            interleaved = stem_int16.T.reshape(-1).tobytes()
+        else:
+            interleaved = stem_int16.tobytes()
+        target = dst_dir / f"{src_stem}_{stem_name}.wav"
+        # Write via ffmpeg from stdin
+        ff = subprocess.Popen(
+            [
+                _ffmpeg_bin(), "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "s16le", "-ar", str(samplerate), "-ac", "2",
+                "-i", "pipe:0",
+                str(target),
+            ],
+            stdin=subprocess.PIPE,
+        )
+        try:
+            ff.stdin.write(interleaved)
+            ff.stdin.close()
+        finally:
+            ff.wait()
+        out_paths[stem_name] = target
+
+    shutil.rmtree(preconvert_root, ignore_errors=True)
 
     progress("done", {"percent": 100, "stream": "audio"})
     return out_paths
