@@ -72,9 +72,105 @@ export interface JobState {
   stream: "video" | "audio" | null;
   progress: ProgressMessage | null;
   filename: string | null;
+  file_id: string | null;
 }
 
 export interface UiError {
   headline: string;
   detail: string;
 }
+
+// ----- editor protocol --------------------------------------------------------
+
+export type EditAction =
+  | "trim"
+  | "split_times"
+  | "split_silence"
+  | "split_fixed"
+  | "merge"
+  | "normalize"
+  | "separate";
+
+export interface EditTrimParams {
+  start: number;
+  end: number;
+}
+export interface EditSplitTimesParams {
+  times: string[]; // free-form user input; backend parses
+}
+export interface EditSplitSilenceParams {
+  noise_db: number;
+  min_dur: number;
+}
+export interface EditSplitFixedParams {
+  seconds: number;
+}
+export interface EditNormalizeParams {
+  target_lufs: number;
+}
+export interface EditSeparateParams {
+  model: "htdemucs" | "htdemucs_ft" | "mdx_q";
+  stems: 2 | 4;
+}
+export interface EditMergeParams {}
+
+export type EditParams =
+  | EditTrimParams
+  | EditSplitTimesParams
+  | EditSplitSilenceParams
+  | EditSplitFixedParams
+  | EditNormalizeParams
+  | EditSeparateParams
+  | EditMergeParams;
+
+export interface EditRequest {
+  action: EditAction;
+  params: EditParams;
+  upload_ids: string[];
+}
+
+export interface UploadedAudio {
+  upload_id: string;
+  filename: string;
+  display_name: string;
+  size: number;
+  duration: number;
+  sample_rate: number;
+  channels: number;
+  codec: string | null;
+}
+
+export interface EditorFile {
+  label: string;
+  filename: string;
+  size: number;
+}
+
+export interface EditorStatusMessage {
+  type: "status";
+  phase: "starting";
+}
+export interface EditorProgressMessage {
+  type: "progress";
+  phase: "encoding" | "separating" | "loading_model" | "done";
+  percent: number | null;
+  stream: "audio";
+  chunk?: number;
+  total_chunks?: number;
+}
+export interface EditorCompleteMessage {
+  type: "complete";
+  job_id: string;
+  files: EditorFile[];
+}
+export interface EditorErrorMessage {
+  type: "error";
+  code: string;
+  message: string;
+}
+
+export type EditorServerMessage =
+  | EditorStatusMessage
+  | EditorProgressMessage
+  | EditorCompleteMessage
+  | EditorErrorMessage;

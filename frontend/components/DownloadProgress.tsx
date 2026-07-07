@@ -6,9 +6,11 @@ import type { JobState } from "@/lib/types";
 export default function DownloadProgress({
   job,
   onReset,
+  onEditInEditor,
 }: {
   job: JobState;
   onReset: () => void;
+  onEditInEditor?: (fileId: string) => void;
 }) {
   const { mode, phase, stream, progress, filename } = job;
 
@@ -79,13 +81,24 @@ export default function DownloadProgress({
           <p className="text-sm text-emerald-400">
             Saved as {filename} — your browser download has started.
           </p>
-          <button
-            type="button"
-            onClick={onReset}
-            className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold hover:bg-slate-600"
-          >
-            Download another
-          </button>
+          <div className="flex flex-wrap justify-center gap-2">
+            {job.file_id && onEditInEditor && (
+              <button
+                type="button"
+                onClick={() => onEditInEditor(job.file_id!)}
+                className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold hover:bg-sky-500"
+              >
+                Edit in audio editor
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onReset}
+              className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold hover:bg-slate-600"
+            >
+              Download another
+            </button>
+          </div>
         </div>
       ) : (
         <button

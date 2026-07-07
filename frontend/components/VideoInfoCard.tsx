@@ -11,10 +11,13 @@ function defaultSelector(options: FormatOption[]): string {
 export default function VideoInfoCard({
   info,
   onDownload,
+  onEditInEditor,
 }: {
   info: VideoInfo;
   onDownload: (mode: Mode, formatSelector: string) => void;
+  onEditInEditor?: () => void;
 }) {
+
   const [mode, setMode] = useState<Mode>("video");
   const [selector, setSelector] = useState(() => defaultSelector(info.video_options));
 
