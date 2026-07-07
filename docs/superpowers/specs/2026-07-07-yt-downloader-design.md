@@ -85,10 +85,17 @@ thread (yt-dlp is blocking). Returns:
     {"label": "720p",  "format_selector": "bestvideo[height=720]+bestaudio/best[height=720]"}
   ],
   "audio_options": [   // by bitrate, best first
-    {"label": "~160 kbps", "format_selector": "bestaudio/best", "default": true}
+    {"label": "Best (~160 kbps)", "format_selector": "bestaudio/best", "default": true},
+    {"label": "~128 kbps", "format_selector": "251/bestaudio"}   // specific options use the format_id, with bestaudio fallback
   ]
 }
 ```
+
+Curation rules: video options are one per distinct height among available
+video streams (selector by `height`); audio options are one per distinct
+audio-only format ranked by `abr`, best first, where the best is the
+`bestaudio/best` default and the rest select by `format_id` with a
+`/bestaudio` fallback.
 
 Errors return 4xx with `{"error": {"code": "...", "message": "..."}}` (codes
 below). No raw tracebacks ever leave the server.
