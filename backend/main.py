@@ -10,6 +10,7 @@ from yt_dlp.utils import DownloadError
 
 import downloader
 import files
+import ws
 
 
 @asynccontextmanager
@@ -28,6 +29,7 @@ app.add_middleware(
 )
 
 app.include_router(files.router)
+app.include_router(ws.router)
 
 
 class InfoRequest(BaseModel):
