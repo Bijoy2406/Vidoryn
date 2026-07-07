@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from yt_dlp import YoutubeDL
 
@@ -108,3 +108,74 @@ def _curate(info: dict[str, Any]) -> dict[str, Any]:
         "video_options": video_options,
         "audio_options": audio_options,
     }
+
+
+def build_progress_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
+    """Shape one yt-dlp progress_hooks payload into the WS 'progress' message.
+
+    Values pass through verbatim (nulls included); percent is derived only
+    from THIS event's own byte counts — never interpolated across events.
+    """
+    if hook_data.get("status") != "downloading":
+        return None
+    info = hook_data.get("info_dict") or {}
+    stream = "audio" if info.get("vcodec") in (None, "none") else "video"
+    downloaded = hook_data.get("downloaded_bytes") or 0
+    total = hook_data.get("total_bytes") or hook_data.get("total_bytes_estimate")
+    percent = round(downloaded * 100 / total, 1) if total else None
+    return {
+        "type": "progress",
+        "phase": "downloading",
+        "stream": stream,
+        "downloaded_bytes": downloaded,
+        "total_bytes": total,
+        "percent": percent,
+        "speed": hook_data.get("speed"),
+        "eta": hook_data.get("eta"),
+    }
+
+
+# yt-dlp's pp_key() strips the FFmpeg prefix and PP suffix: FFmpegMergerPP
+# reports as "Merger", FFmpegExtractAudioPP as "ExtractAudio" (verified
+# against yt-dlp 2026.07.04 source, postprocessor/common.py pp_key()).
+_PHASE_BY_POSTPROCESSOR = {"Merger": "merging", "ExtractAudio": "converting"}
+
+
+def build_postprocessor_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
+    """Shape a postprocessor_hooks payload into the WS 'status' message (or None)."""
+    if hook_data.get("status") != "started":
+        return None
+    phase = _PHASE_BY_POSTPROCESSOR.get(hook_data.get("postprocessor"))
+    if phase is None:
+        return None
+    return {"type": "status", "phase": phase}
+
+
+def run_download(
+    url: str,
+    mode: str,
+    format_selector: str,
+    job_dir: Path,
+    progress_hook: Callable[[dict[str, Any]], None],
+    postprocessor_hook: Callable[[dict[str, Any]], None],
+) -> Path:
+    """Blocking download into job_dir. Returns the finished file path."""
+    opts = _base_opts() | {
+        "outtmpl": str(job_dir / "%(title)s.%(ext)s"),
+        "restrictfilenames": True,  # ASCII-safe names for Content-Disposition
+        "format": format_selector,
+        "progress_hooks": [progress_hook],
+        "postprocessor_hooks": [postprocessor_hook],
+    }
+    if mode == "video":
+        opts["merge_output_format"] = "mp4"
+    else:
+        opts["postprocessors"] = [
+            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"}
+        ]
+    with YoutubeDL(opts) as ydl:
+        ydl.download([url])
+    outputs = sorted(p for p in job_dir.iterdir() if p.is_file())
+    if not outputs:
+        raise RuntimeError("Download produced no output file")
+    return outputs[0]
