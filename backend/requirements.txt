@@ -1,3 +1,11 @@
 fastapi
 uvicorn[standard]
 yt-dlp
+python-multipart
+
+# Editor backend — optional. Without these, every edit action still works
+# except `separate` (Demucs). Install with:
+#   .venv/bin/pip install -r requirements-editor.txt
+demucs>=4.0.1
+torch>=2.0
+pydub>=0.25.1
