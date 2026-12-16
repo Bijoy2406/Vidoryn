@@ -40,7 +40,7 @@ def issue(url, result):
             token = secrets.token_urlsafe(32)
             plan = option.pop("_plan").copy()
             if option["streamable"]:
-                name = sanitize_filename(result["title"], restricted=True)[:140].strip("._-") or "Flux"
+                name = sanitize_filename(result["title"], restricted=True)[:140].strip("._-") or "ClipHarbor"
                 plan["stream_name"] = name + "." + option["container"]
             _tokens[token] = (now + TOKEN_TTL, url, plan)
             option["format_token"] = token

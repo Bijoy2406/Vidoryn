@@ -1,4 +1,4 @@
-// Opt-in test against Flux serving the production export and a public CC0 source.
+// Opt-in test against ClipHarbor serving the production export and a public CC0 source.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";

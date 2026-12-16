@@ -1,4 +1,4 @@
-# Flux frontend
+# ClipHarbor frontend
 
 Use Node.js 22+ and run `npm ci`, then `npm run dev`. Start FastAPI separately as described in the [repository setup](../README.md). The active interface lives in `app/`, `components/` and `lib/`.
 

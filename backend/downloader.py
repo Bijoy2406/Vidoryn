@@ -265,10 +265,10 @@ def finish(ydl, paths, option, title):
         (mode == "audio" or option["combination"] in ("combined", "separate")) and not a
     ):
         raise Failure("format_unavailable")
-    name = sanitize_filename(title, restricted=True)[:140].strip("._-") or "Flux"
+    name = sanitize_filename(title, restricted=True)[:140].strip("._-") or "ClipHarbor"
     target = Path(f"{name}.{ext}")
     if target in paths:
-        target = Path(f"Flux-{name}.{ext}")
+        target = Path(f"ClipHarbor-{name}.{ext}")
     same = container == ext or (container, ext) in {
         ("mov", "mp4"),
         ("mov", "m4a"),

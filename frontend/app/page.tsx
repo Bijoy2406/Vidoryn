@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import {
   CircleHelp,
@@ -12,7 +13,7 @@ import {
   Trash2,
   AlertCircle,
 } from "lucide-react";
-import Sky from "@/components/Sky";
+import Waves from "@/components/react-bits/Waves";
 import DownloadProgress from "@/components/DownloadProgress";
 import UrlForm from "@/components/UrlForm";
 import VideoInfoCard from "@/components/VideoInfoCard";
@@ -158,14 +159,26 @@ export default function Home() {
   }
   return (
     <>
-      <Sky />
+      <div className="ambient-waves" aria-hidden="true">
+        <Waves
+          lineColor="#999999"
+          accentColor="#d4d4d4"
+          rotation={74}
+          amplitude={86}
+          spacing={9}
+          speed={0.75}
+          mouseStrength={0.55}
+          clickRipple={false}
+          intro={false}
+          fade={0.35}
+          opacity={0.64}
+          dpr={1}
+        />
+      </div>
       <header>
         <div className="brand">
-          <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden>
-            <path fill="#c6a6ff" d="M1 5h10l12 21-5 8z" />
-            <path fill="#9259ff" d="M16 5h19L24 24l-5-9 2-3z" />
-          </svg>
-          Flux
+          <Image src="/clipharbor.png" width={35} height={35} alt="" unoptimized />
+          ClipHarbor
         </div>
         <nav>
           <button onClick={() => open(false)}>
@@ -181,7 +194,6 @@ export default function Home() {
       </header>
       <main className={info || error ? "compact" : ""}>
         <div className="hero">
-          <div className="orbit" />
           <h1>
             Video &amp; Audio <span>Downloader</span>
           </h1>
@@ -235,7 +247,7 @@ export default function Home() {
         )}
       </main>
       <footer>
-        <span>© 2026 Flux</span>
+        <span>© 2026 ClipHarbor</span>
         <span>Only download content you have permission to use.</span>
       </footer>
       <dialog ref={dialog} aria-labelledby="heading">
@@ -265,7 +277,7 @@ export default function Home() {
               <strong>Keep this tab open</strong>
               <p>
                 Follow each stream’s progress here. Your browser downloads the
-                prepared file once. Flux deletes it after transfer or after five
+                prepared file once. ClipHarbor deletes it after transfer or after five
                 minutes if unclaimed. For optional direct streaming, track
                 progress and cancel in your browser’s downloads.
               </p>

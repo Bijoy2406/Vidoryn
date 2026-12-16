@@ -3,7 +3,8 @@ import "@fontsource-variable/inter";
 import "./flux.css";
 
 export const metadata: Metadata = {
-  title: "Flux — Video & Audio Downloader",
+  icons: { icon: "/clipharbor.png" },
+  title: "ClipHarbor — Video & Audio Downloader",
   description:
     "Save original video and audio or choose a compatible format, with live transfer stats.",
 };
