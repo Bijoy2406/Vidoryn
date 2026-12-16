@@ -177,7 +177,7 @@ export default function Home() {
       </div>
       <header>
         <div className="brand">
-          <Image src="/Vidoryn.png" width={35} height={35} alt="" unoptimized />
+          <Image src="/vidoryn.png" width={35} height={35} alt="" unoptimized />
           Vidoryn
         </div>
         <nav>
