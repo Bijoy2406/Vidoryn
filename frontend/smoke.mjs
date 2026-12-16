@@ -30,6 +30,14 @@ try {
     await page.evaluate(() => document.body.scrollWidth <= innerWidth),
     true,
   );
+  assert.ok(await page.getByLabel(/Stream directly/).isChecked());
+  const videoDownload = page.waitForEvent("download", { timeout: 60000 });
+  await page.getByRole("button", { name: "Download MP4" }).click();
+  const video = await videoDownload;
+  await page.getByText("Sent to browser downloads").waitFor();
+  assert.equal(await video.failure(), null);
+  assert.match(video.suggestedFilename(), /\.mp4$/);
+  await page.getByRole("button", { name: "Back to formats" }).click();
   await page.getByRole("button", { name: "Audio", exact: true }).click();
   const menu = page.getByLabel("Audio format");
   const mp3 = await menu
@@ -66,7 +74,7 @@ try {
   assert.equal(await menu.count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS desktop lookup, mobile layout, MP3 conversion, delivery, expiry and invalid link",
+    "PASS desktop lookup, mobile layout, default MP4 streaming, MP3 conversion, delivery, expiry and invalid link",
   );
 } finally {
   await browser.close();

@@ -38,7 +38,7 @@ export default function VideoInfoCard({
   const options = video ? info.video_options : info.audio_options;
   const selected =
     options.find((o) => o.format_token === choices[mode]) ?? options[0];
-  const [stream, setStream] = useState(false);
+  const [stream, setStream] = useState({ video: true, audio: false });
   const [hideImage, setHideImage] = useState(false);
   return (
     <section className="panel">
@@ -113,7 +113,7 @@ export default function VideoInfoCard({
                 onDownload(
                   mode,
                   selected.format_token,
-                  selected.streamable && stream,
+                  selected.streamable && stream[mode],
                 )
               }
             >
@@ -124,8 +124,8 @@ export default function VideoInfoCard({
             <label className="download-preference">
               <input
                 type="checkbox"
-                checked={stream}
-                onChange={(event) => setStream(event.target.checked)}
+                checked={stream[mode]}
+                onChange={(event) => setStream({ ...stream, [mode]: event.target.checked })}
               />
               Stream directly and track progress in browser downloads
             </label>
