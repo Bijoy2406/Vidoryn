@@ -177,8 +177,8 @@ export default function Home() {
       </div>
       <header>
         <div className="brand">
-          <Image src="/clipharbor.png" width={35} height={35} alt="" unoptimized />
-          ClipHarbor
+          <Image src="/Vidoryn.png" width={35} height={35} alt="" unoptimized />
+          Vidoryn
         </div>
         <nav>
           <button onClick={() => open(false)}>
@@ -247,7 +247,7 @@ export default function Home() {
         )}
       </main>
       <footer>
-        <span>© 2026 ClipHarbor</span>
+        <span>© 2026 Vidoryn</span>
         <span>Only download content you have permission to use.</span>
       </footer>
       <dialog ref={dialog} aria-labelledby="heading">
@@ -277,7 +277,7 @@ export default function Home() {
               <strong>Keep this tab open</strong>
               <p>
                 Follow each stream’s progress here. Your browser downloads the
-                prepared file once. ClipHarbor deletes it after transfer or after five
+                prepared file once. Vidoryn deletes it after transfer or after five
                 minutes if unclaimed. For optional direct streaming, track
                 progress and cancel in your browser’s downloads.
               </p>

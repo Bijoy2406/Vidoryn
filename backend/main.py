@@ -1,4 +1,4 @@
-"""ClipHarbor HTTP API and optional same-origin static Next.js export."""
+"""Vidoryn HTTP API and optional same-origin static Next.js export."""
 
 import asyncio
 import logging
@@ -41,7 +41,7 @@ async def lifespan(app):
         await files.stop_unclaimed_streams()
 
 
-app = FastAPI(title="ClipHarbor", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Vidoryn", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(policy.ORIGINS),

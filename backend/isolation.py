@@ -27,7 +27,7 @@ def syscall(number, *args):
 
 def check():
     if platform.machine() not in {"x86_64", "aarch64"} or syscall(CREATE, 0, 0, 1) < 4:
-        raise RuntimeError("ClipHarbor needs Linux with Landlock ABI 4 or later")
+        raise RuntimeError("Vidoryn needs Linux with Landlock ABI 4 or later")
 
 
 def restrict(folder, port):
