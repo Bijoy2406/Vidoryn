@@ -1,127 +1,94 @@
-"""WebSocket download endpoint: one connection = one job."""
+"""A socket owns one job. Closing it or sending cancel stops the worker."""
+
 import asyncio
-import threading
-from typing import Any
+import logging
+from contextlib import suppress
+from typing import Literal
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from yt_dlp.utils import DownloadError
+from pydantic import BaseModel, ConfigDict, Field
 
-import downloader
 import files
+import jobs
+import policy
+from policy import Failure
 
 router = APIRouter()
 
-_SENTINEL: dict[str, Any] = {"type": "_sentinel"}
+
+class Download(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    url: str = Field(max_length=8192)
+    mode: Literal["video", "audio"]
+    stream: bool = False
+    format_token: str = Field(max_length=128)
 
 
-class DownloadCancelled(Exception):
-    """Raised inside yt-dlp's progress hook when the client disconnects."""
+async def listen(socket):
+    payload = await socket.receive_json()
+    if payload != {"type": "cancel"}:
+        raise Failure("invalid_request")
+    raise Failure("cancelled")
+
+
+async def transfer(socket):
+    policy.admit(socket.client.host)
+    try:
+        request = Download.model_validate(await asyncio.wait_for(socket.receive_json(), 10))
+    except (KeyError, ValueError, TypeError):
+        raise Failure("invalid_request") from None
+    url = policy.normalize(request.url)
+    plan = jobs.selection(url, request.mode, request.format_token)
+    await socket.send_json({"type": "status", "phase": "starting"})
+    job = asyncio.create_task(jobs.run(url, plan, socket.send_json, request.stream))
+    watcher = asyncio.create_task(listen(socket))
+    delivered = False
+    try:
+        done, _ = await asyncio.wait([job, watcher], return_when=asyncio.FIRST_COMPLETED)
+        if watcher in done:
+            watcher.result()
+        await socket.send_json(job.result())
+        delivered = True
+    finally:
+        watcher.cancel()
+        if not job.done():
+            job.cancel()
+        result, _ = await asyncio.gather(job, watcher, return_exceptions=True)
+        if not delivered and isinstance(result, dict):
+            files.discard(result["file_id"])
+            await files.discard_stream(result["file_id"])
 
 
 @router.websocket("/api/ws/download")
-async def ws_download(websocket: WebSocket) -> None:
+async def ws_download(websocket: WebSocket):
+    if websocket.headers.get("origin") not in policy.ORIGINS | {None} and not same_origin(websocket):
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     try:
-        request = await websocket.receive_json()
+        await transfer(websocket)
     except WebSocketDisconnect:
         return
-    except ValueError:
-        await websocket.send_json(
-            {"type": "error", "code": "invalid_request", "message": "First message must be JSON."}
-        )
-        await websocket.close()
-        return
-
-    url = request.get("url")
-    mode = request.get("mode")
-    format_selector = request.get("format_selector")
-    if not isinstance(url, str) or mode not in ("video", "audio") or not isinstance(format_selector, str):
-        await websocket.send_json(
-            {
-                "type": "error",
-                "code": "invalid_request",
-                "message": "Expected {url, mode: video|audio, format_selector}.",
-            }
-        )
-        await websocket.close()
-        return
-
-    loop = asyncio.get_running_loop()
-    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-    cancelled = threading.Event()
-
-    def emit(event: dict[str, Any]) -> None:
-        loop.call_soon_threadsafe(queue.put_nowait, event)
-
-    def progress_hook(hook_data: dict[str, Any]) -> None:
-        if cancelled.is_set():
-            raise DownloadCancelled()
-        event = downloader.build_progress_event(hook_data)
-        if event is not None:
-            print(
-                f"[hook] {event['stream']} {event['downloaded_bytes']}/{event['total_bytes']}"
-                f" percent={event['percent']} speed={event['speed']} eta={event['eta']}",
-                flush=True,
-            )
-            emit(event)
-
-    def postprocessor_hook(hook_data: dict[str, Any]) -> None:
-        if cancelled.is_set():
-            raise DownloadCancelled()
-        event = downloader.build_postprocessor_event(hook_data)
-        if event is not None:
-            print(f"[hook] phase={event['phase']}", flush=True)
-            emit(event)
-
-    await websocket.send_json({"type": "status", "phase": "starting"})
-    job_id, job_dir = files.create_job_dir()
-
-    def download_job() -> None:
-        try:
-            path = downloader.run_download(
-                url, mode, format_selector, job_dir, progress_hook, postprocessor_hook
-            )
-            emit({"type": "complete", "file_id": job_id, "filename": path.name, "size": path.stat().st_size})
-        except DownloadCancelled:
-            pass
-        except DownloadError as exc:
-            message = str(exc)
-            emit({"type": "error", "code": downloader.map_error_code(message), "message": message})
-        except Exception as exc:  # never leak a traceback to the client
-            emit({"type": "error", "code": "unknown", "message": str(exc)})
-        finally:
-            emit(_SENTINEL)
-
-    async def watch_disconnect() -> None:
-        try:
-            while True:
-                await websocket.receive_text()  # raises WebSocketDisconnect on close
-        except WebSocketDisconnect:
-            cancelled.set()
-
-    published = False
-    watcher = asyncio.create_task(watch_disconnect())
-    job = asyncio.create_task(asyncio.to_thread(download_job))
-    try:
-        while True:
-            event = await queue.get()
-            if event is _SENTINEL:
-                break
-            if cancelled.is_set():
-                continue  # client gone; drain until sentinel
-            try:
-                if event["type"] == "complete":
-                    files.publish(job_dir / event["filename"])
-                    published = True
-                await websocket.send_json(event)
-            except (WebSocketDisconnect, RuntimeError):
-                cancelled.set()
+    except Exception as exc:
+        if isinstance(exc, Failure):
+            error = exc
+        elif isinstance(exc, TimeoutError):
+            error = Failure("timeout")
+        elif isinstance(exc, OSError):
+            error = Failure("file_delivery_error")
+        elif isinstance(exc, (KeyError, ValueError, TypeError)):
+            error = Failure("invalid_request")
+        else:
+            logging.getLogger("uvicorn.error").warning("Socket failure: %s", type(exc).__name__)
+            error = Failure("extraction_error")
+        phase = "cancelled" if error.code == "cancelled" else "failed"
+        with suppress(WebSocketDisconnect, RuntimeError):
+            await websocket.send_json({"type": "error", "phase": phase, **error.public()})
     finally:
-        await job
-        watcher.cancel()
-        if not published:
-            files.delete_job_dir(job_id)
-        try:
+        with suppress(WebSocketDisconnect, RuntimeError):
             await websocket.close()
-        except RuntimeError:
-            pass  # already closed
+
+
+def same_origin(socket):
+    scheme = "https" if socket.url.scheme == "wss" else "http"
+    return socket.headers.get("origin") == f"{scheme}://{socket.headers.get('host')}"

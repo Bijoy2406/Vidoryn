@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CircleHelp,
   History,
@@ -28,7 +28,7 @@ import type {
 } from "@/lib/types";
 import { formatBytes } from "@/lib/format";
 
-type Recent = { url: string; name: string; size: number };
+type Recent = { url: string; name: string; size: number | null };
 
 export default function Home() {
   const [url, setUrl] = useState("");
@@ -42,7 +42,16 @@ export default function Home() {
   const handle = useRef<DownloadHandle | null>(null);
   const lookup = useRef<AbortController | null>(null);
 
+  useEffect(
+    () => () => {
+      lookup.current?.abort();
+      handle.current?.cancel();
+    },
+    [],
+  );
+
   function fail(code: string, detail: string) {
+    handle.current = null;
     setError({
       headline: ERROR_HEADLINES[code] ?? ERROR_HEADLINES.unknown,
       detail,
@@ -50,12 +59,12 @@ export default function Home() {
     setJob(null);
   }
   function change(value: string) {
+    lookup.current?.abort();
     setUrl(value);
     setInfo(null);
     setError(null);
   }
   async function fetchInfo(value: string) {
-    lookup.current?.abort();
     change(value);
     const controller = new AbortController();
     lookup.current = controller;
@@ -77,16 +86,23 @@ export default function Home() {
       else setInfo(data);
     } catch {
       if (!controller.signal.aborted)
-        fail("network", "Couldn’t reach the download server. Try again.");
+        fail("network_error", "Couldn’t reach the download server. Try again.");
     } finally {
       if (lookup.current === controller) setBusy(false);
     }
   }
   function message(m: ServerMessage) {
     if (m.type === "error") return fail(m.code, m.message);
-    if (m.type === "complete") {
+    if (m.type === "complete" || m.type === "stream_ready") {
       setRecent((prev) =>
-        [{ url, name: m.filename, size: m.size }, ...prev].slice(0, 20),
+        [
+          {
+            url,
+            name: m.filename,
+            size: m.type === "complete" ? m.size : null,
+          },
+          ...prev,
+        ].slice(0, 20),
       );
       const a = document.createElement("a");
       a.href = BACKEND_URL + "/api/files/" + m.file_id;
@@ -100,11 +116,11 @@ export default function Home() {
         prev && {
           ...prev,
           progress: null,
-          ...(m.type === "complete"
+          ...(m.type === "complete" || m.type === "stream_ready"
             ? {
-                phase: "complete",
+                phase: m.type === "complete" ? "complete" : "streaming",
                 filename: m.filename,
-                size: m.size,
+                size: m.type === "complete" ? m.size : undefined,
                 file_id: m.file_id,
               }
             : m.type === "progress"
@@ -113,7 +129,8 @@ export default function Home() {
         },
     );
   }
-  function begin(mode: Mode, format_selector: string) {
+  function begin(mode: Mode, format_token: string, stream: boolean) {
+    if (handle.current || !info) return;
     setError(null);
     setJob({
       mode,
@@ -124,13 +141,14 @@ export default function Home() {
       file_id: null,
     });
     handle.current = startDownload(
-      { url, mode, format_selector },
+      { url: info.original_url, mode, format_token, stream },
       message,
-      () => fail("network", "Connection lost. Try downloading again."),
+      () => fail("network_error", "Connection lost. Try downloading again."),
     );
   }
   function reset() {
     handle.current?.cancel();
+    handle.current = null;
     setJob(null);
     if (job?.phase === "complete") change("");
   }
@@ -165,7 +183,7 @@ export default function Home() {
         <div className="hero">
           <div className="orbit" />
           <h1>
-            YouTube <span>Downloader</span>
+            Video &amp; Audio <span>Downloader</span>
           </h1>
           {!info && <p>Save videos and audio in the quality you choose.</p>}
         </div>
@@ -185,6 +203,9 @@ export default function Home() {
               <strong>{error.headline}</strong>
               <p>{error.detail}</p>
             </div>
+            <button disabled={busy} onClick={() => fetchInfo(url)}>
+              Retry
+            </button>
             <button aria-label="Dismiss error" onClick={() => setError(null)}>
               <X />
             </button>
@@ -198,12 +219,12 @@ export default function Home() {
           <div className="features">
             <span>
               <MonitorPlay />
-              4K video
+              Source quality
             </span>
             <i />
             <span>
               <Music2 />
-              MP3 audio
+              Audio extraction
             </span>
             <i />
             <span>
@@ -227,25 +248,26 @@ export default function Home() {
         {help ? (
           <ol>
             <li>
-              <strong>Paste a YouTube link</strong>
+              <strong>Paste a public media link</strong>
               <p>
-                Choose Fetch video to see the available formats for a single
-                video or Short.
+                Choose Get formats to check a single video or audio track. Use
+                only content you own or have permission to download.
               </p>
             </li>
             <li>
               <strong>Select your quality</strong>
               <p>
-                Pick a video resolution or MP3 source bitrate. Options depend on
-                the original upload.
+                Best Available keeps the original codecs. Check the source
+                details before choosing a different quality or conversion.
               </p>
             </li>
             <li>
               <strong>Keep this tab open</strong>
               <p>
-                Each stream has its own progress and ETA. After processing, your
-                browser takes over. The server deletes the file after transfer.
-                Unclaimed files expire in five minutes.
+                Follow each stream’s progress here. Your browser downloads the
+                prepared file once. Flux deletes it after transfer or after five
+                minutes if unclaimed. For optional direct streaming, track
+                progress and cancel in your browser’s downloads.
               </p>
             </li>
           </ol>
@@ -267,7 +289,7 @@ export default function Home() {
                 }}
               >
                 <span>{item.name}</span>
-                {formatBytes(item.size)}
+                {item.size != null && formatBytes(item.size)}
                 <ArrowUpRight />
               </button>
             ))}

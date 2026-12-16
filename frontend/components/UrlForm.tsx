@@ -37,9 +37,9 @@ export default function UrlForm({
         onSubmit={(e) => {
           e.preventDefault();
           if (busy) return;
-          if (!value.trim()) {
+          if (!/^https?:\/\/[^\s]+$/i.test(value.trim())) {
             input.current?.focus();
-            setNotice("Enter a YouTube link to continue.");
+            setNotice("Enter an HTTP or HTTPS media link.");
             return;
           }
           onSubmit(value.trim());
@@ -49,11 +49,11 @@ export default function UrlForm({
           <Link2 size={23} />
           <input
             ref={input}
-            aria-label="YouTube URL"
+            aria-label="Media URL"
             inputMode="url"
             autoComplete="off"
             spellCheck={false}
-            placeholder="Paste a YouTube link here..."
+            placeholder="Paste a video or audio link from any supported platform..."
             value={value}
             disabled={busy}
             onChange={(e) => change(e.target.value)}
@@ -88,7 +88,7 @@ export default function UrlForm({
             </>
           ) : (
             <>
-              Fetch video <ArrowRight size={20} />
+              Get formats <ArrowRight size={20} />
             </>
           )}
         </button>

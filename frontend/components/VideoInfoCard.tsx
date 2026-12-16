@@ -1,10 +1,24 @@
 import { Download, Film, Music2, Video } from "lucide-react";
 import { useState } from "react";
-import { formatDuration } from "@/lib/format";
+import { formatBytes, formatDuration } from "@/lib/format";
 import type { FormatOption, Mode, VideoInfo } from "@/lib/types";
 
-function initial(options: FormatOption[]) {
-  return (options.find((o) => o.default) ?? options[0])?.format_selector ?? "";
+function details(o: FormatOption) {
+  const size = o.file_size || o.estimated_file_size;
+  return [
+    o.width && o.height ? `${o.width} × ${o.height}` : null,
+    o.fps && `${Number(o.fps.toFixed(2))} fps`,
+    o.video_codec,
+    o.dynamic_range,
+    o.audio_codec,
+    o.language,
+    o.note,
+    o.combination === "video" && "No audio",
+    o.bitrate && `${Math.round(o.bitrate)} kbps`,
+    size && (o.file_size ? "" : "≈ ") + formatBytes(size),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export default function VideoInfoCard({
@@ -13,75 +27,121 @@ export default function VideoInfoCard({
   children,
 }: {
   info: VideoInfo;
-  onDownload: (mode: Mode, selector: string) => void;
+  onDownload: (mode: Mode, token: string, stream: boolean) => void;
   children?: React.ReactNode;
 }) {
   const [mode, setMode] = useState<Mode>(
-    info.video_options.length ? "video" : "audio",
+    info.available_capabilities.video ? "video" : "audio",
   );
-  const [choices, setChoices] = useState(() => ({
-    video: initial(info.video_options),
-    audio: initial(info.audio_options),
-  }));
+  const [choices, setChoices] = useState(info.recommended_quality);
   const video = mode === "video";
+  const options = video ? info.video_options : info.audio_options;
+  const selected =
+    options.find((o) => o.format_token === choices[mode]) ?? options[0];
+  const [stream, setStream] = useState(false);
+  const [hideImage, setHideImage] = useState(false);
   return (
     <section className="panel">
       <div className="preview">
         <div className="thumb">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {info.thumbnail ? <img src={info.thumbnail} alt="" /> : <Film />}
+          {info.thumbnail && !hideImage ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={info.thumbnail}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={() => setHideImage(true)}
+            />
+          ) : (
+            <Film />
+          )}
           {info.duration != null && (
             <small>{formatDuration(info.duration)}</small>
           )}
         </div>
         <div>
-          <h2>{info.title || "Untitled"}</h2>
-          <p>{info.channel}</p>
+          <div className="source">
+            <span>
+              {info.extractor === "Generic"
+                ? "Direct media"
+                : info.platform + " detected"}
+            </span>
+            {info.domain}
+          </div>
+          <h2>{info.title}</h2>
+          {info.creator && <p>{info.creator}</p>}
         </div>
       </div>
       {children || (
         <>
           <div className="tabs">
             <button
-              disabled={!info.video_options.length}
+              disabled={!info.available_capabilities.video}
               aria-pressed={video}
               onClick={() => setMode("video")}
             >
-              <Video />
-              Video · MP4
+              <Video /> Video
             </button>
             <button
-              disabled={!info.audio_options.length}
+              disabled={!info.available_capabilities.audio}
               aria-pressed={!video}
               onClick={() => setMode("audio")}
             >
-              <Music2 />
-              Audio · MP3
+              <Music2 /> Audio
             </button>
           </div>
           <div className="actions">
             <select
-              aria-label={video ? "Video resolution" : "Audio bitrate"}
-              value={choices[mode]}
+              aria-label={video ? "Video quality" : "Audio format"}
+              value={selected.format_token}
               onChange={(e) =>
                 setChoices({ ...choices, [mode]: e.target.value })
               }
             >
-              {(video ? info.video_options : info.audio_options).map((o) => (
-                <option key={o.format_selector} value={o.format_selector}>
+              {options.map((o) => (
+                <option key={o.format_token} value={o.format_token}>
                   {o.label}
-                  {video && o.default ? " · Best quality" : ""}
+                  {o.output === "original" && " · " + o.container.toUpperCase()}
+                  {o.lossy ? " (lossy)" : ""}
+                  {details(o) && " · " + details(o)}
                 </option>
               ))}
             </select>
             <button
               className="primary"
-              disabled={!choices[mode]}
-              onClick={() => onDownload(mode, choices[mode])}
+              onClick={() =>
+                onDownload(
+                  mode,
+                  selected.format_token,
+                  selected.streamable && stream,
+                )
+              }
             >
-              <Download />
-              Download {video ? "MP4" : "MP3"}
+              <Download /> Download {selected.container.toUpperCase()}
             </button>
+          </div>
+          {selected.streamable && (
+            <label className="download-preference">
+              <input
+                type="checkbox"
+                checked={stream}
+                onChange={(event) => setStream(event.target.checked)}
+              />
+              Stream directly and track progress in browser downloads
+            </label>
+          )}
+          <div aria-live="polite">
+            {details(selected) && <p>Source · {details(selected)}</p>}
+            {selected.lossy && (
+              <p className="warning">
+                {selected.output === "compatible"
+                  ? "Compatibility mode converts incompatible streams to H.264 or AAC. HDR may change."
+                  : selected.output === "mp3"
+                    ? "MP3 uses high-quality variable bitrate."
+                    : "This format requires audio conversion."}{" "}
+                Conversion can reduce quality.
+              </p>
+            )}
           </div>
         </>
       )}

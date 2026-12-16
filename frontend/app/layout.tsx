@@ -3,9 +3,9 @@ import "@fontsource-variable/inter";
 import "./flux.css";
 
 export const metadata: Metadata = {
-  title: "Flux — YouTube Downloader",
+  title: "Flux — Video & Audio Downloader",
   description:
-    "Choose your video quality or extract MP3 audio with live transfer stats.",
+    "Save original video and audio or choose a compatible format, with live transfer stats.",
 };
 
 export default function RootLayout({

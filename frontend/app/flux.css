@@ -163,7 +163,7 @@ p {
 }
 form,
 .panel {
-  width: min(100%, 770px);
+  width: min(100%, 800px);
   border-radius: 22px;
 }
 form {
@@ -204,7 +204,11 @@ input {
   font-size: 16px;
   letter-spacing: -0.015em;
 }
+.entry input {
+  text-overflow: ellipsis;
+}
 input::placeholder {
+  font-size: 15px;
   color: #938ca7;
 }
 .paste {
@@ -365,6 +369,34 @@ select {
   height: 56px;
   padding: 0 16px;
   cursor: pointer;
+}
+.source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 7px;
+}
+.source span {
+  color: #dac5ff;
+  background: #372557;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-weight: 580;
+}
+.panel .warning {
+  color: #f7cc91;
+}
+.actions button {
+  flex: none;
+}
+.actions select {
+  text-overflow: ellipsis;
+}
+[role="alert"] button + button {
+  margin-left: 0;
 }
 .transfer {
   margin-top: 24px;
@@ -569,7 +601,9 @@ dialog li::marker {
     font-size: 15px;
   }
   .features {
-    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
     font-size: 12px;
     margin-top: 23px;
   }
@@ -604,6 +638,7 @@ dialog li::marker {
   }
   .actions {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
   .actions > * {
     width: 100%;
@@ -637,6 +672,7 @@ dialog li::marker {
 @media (max-width: 380px) {
   .features {
     gap: 6px;
+    font-size: 11px;
   }
   .paste svg,
   nav i {
@@ -651,4 +687,25 @@ dialog li::marker {
     animation: none !important;
     transition: none !important;
   }
+}
+.download-preference {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: fit-content;
+  min-height: 44px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+.download-preference input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.download-preference input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }

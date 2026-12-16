@@ -10,15 +10,25 @@ export default function DownloadProgress({
   onReset: () => void;
 }) {
   const { phase, progress: p } = job;
+  if (phase === "streaming") {
+    return (
+      <div className="transfer">
+        <strong role="status">Sent to browser downloads</strong>
+        <p>{job.filename}</p>
+        <p>Use your browser’s downloads to track the transfer or cancel it.</p>
+        <button className="primary" onClick={onReset}>
+          Back to formats
+        </button>
+      </div>
+    );
+  }
   const done = phase === "complete";
   const label = {
     starting: "Preparing download…",
     downloading:
-      job.mode === "audio" || job.stream === "audio"
-        ? "Downloading audio"
-        : "Downloading video",
-    merging: "Merging video and audio…",
-    converting: "Converting to MP3…",
+      job.stream === "audio" ? "Downloading audio" : "Downloading video",
+    merging: job.mode === "audio" ? "Extracting audio…" : "Packaging video…",
+    converting: "Converting media…",
     complete: "Ready for your browser",
   }[phase];
   const percent = done

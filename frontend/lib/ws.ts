@@ -1,4 +1,4 @@
-import { BACKEND_WS_URL } from "./config";
+import { downloadSocketUrl } from "./config";
 import type { DownloadRequest, ServerMessage } from "./types";
 
 export interface DownloadHandle {
@@ -10,14 +10,18 @@ export function startDownload(
   onMessage: (message: ServerMessage) => void,
   onUnexpectedClose: () => void,
 ): DownloadHandle {
-  const socket = new WebSocket(`${BACKEND_WS_URL}/api/ws/download`);
+  const socket = new WebSocket(downloadSocketUrl());
   let finished = false;
 
   socket.onopen = () => socket.send(JSON.stringify(request));
   socket.onmessage = (event) => {
     if (finished) return;
     const message = JSON.parse(event.data) as ServerMessage;
-    if (message.type === "complete" || message.type === "error") {
+    if (
+      message.type === "complete" ||
+      message.type === "stream_ready" ||
+      message.type === "error"
+    ) {
       finished = true;
     }
     onMessage(message);
@@ -30,6 +34,8 @@ export function startDownload(
   return {
     cancel: () => {
       finished = true; // deliberate close is not an "unexpected" one
+      if (socket.readyState === WebSocket.OPEN)
+        socket.send(JSON.stringify({ type: "cancel" }));
       socket.close();
     },
   };
