@@ -15,6 +15,7 @@ export function startDownload(
 
   socket.onopen = () => socket.send(JSON.stringify(request));
   socket.onmessage = (event) => {
+    if (finished) return;
     const message = JSON.parse(event.data) as ServerMessage;
     if (message.type === "complete" || message.type === "error") {
       finished = true;

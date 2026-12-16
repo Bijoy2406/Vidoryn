@@ -66,11 +66,14 @@ async def ws_download(websocket: WebSocket) -> None:
             emit(event)
 
     def postprocessor_hook(hook_data: dict[str, Any]) -> None:
+        if cancelled.is_set():
+            raise DownloadCancelled()
         event = downloader.build_postprocessor_event(hook_data)
         if event is not None:
             print(f"[hook] phase={event['phase']}", flush=True)
             emit(event)
 
+    await websocket.send_json({"type": "status", "phase": "starting"})
     job_id, job_dir = files.create_job_dir()
 
     def download_job() -> None:
@@ -80,13 +83,11 @@ async def ws_download(websocket: WebSocket) -> None:
             )
             emit({"type": "complete", "file_id": job_id, "filename": path.name, "size": path.stat().st_size})
         except DownloadCancelled:
-            files.delete_job_dir(job_id)
+            pass
         except DownloadError as exc:
-            files.delete_job_dir(job_id)
             message = str(exc)
             emit({"type": "error", "code": downloader.map_error_code(message), "message": message})
         except Exception as exc:  # never leak a traceback to the client
-            files.delete_job_dir(job_id)
             emit({"type": "error", "code": "unknown", "message": str(exc)})
         finally:
             emit(_SENTINEL)
@@ -98,7 +99,7 @@ async def ws_download(websocket: WebSocket) -> None:
         except WebSocketDisconnect:
             cancelled.set()
 
-    await websocket.send_json({"type": "status", "phase": "starting"})
+    published = False
     watcher = asyncio.create_task(watch_disconnect())
     job = asyncio.create_task(asyncio.to_thread(download_job))
     try:
@@ -109,12 +110,17 @@ async def ws_download(websocket: WebSocket) -> None:
             if cancelled.is_set():
                 continue  # client gone; drain until sentinel
             try:
+                if event["type"] == "complete":
+                    files.publish(job_dir / event["filename"])
+                    published = True
                 await websocket.send_json(event)
             except (WebSocketDisconnect, RuntimeError):
                 cancelled.set()
     finally:
         await job
         watcher.cancel()
+        if not published:
+            files.delete_job_dir(job_id)
         try:
             await websocket.close()
         except RuntimeError:

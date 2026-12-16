@@ -1,4 +1,5 @@
 """Per-job temp dirs, serve-then-delete file endpoint, startup purge."""
+import asyncio
 import re
 import shutil
 import tempfile
@@ -7,7 +8,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Response
 from fastapi.responses import FileResponse, JSONResponse
-from starlette.background import BackgroundTask
+from starlette.types import Scope, Receive, Send
 
 TEMP_ROOT = Path(tempfile.gettempdir()) / "yt_downloader_jobs"
 _FILE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -27,12 +28,20 @@ def create_job_dir() -> tuple[str, Path]:
     return job_id, job_dir
 
 
-def find_output_file(file_id: str) -> Path | None:
-    job_dir = TEMP_ROOT / file_id
-    if not job_dir.is_dir():
-        return None
-    outputs = sorted(p for p in job_dir.iterdir() if p.is_file())
-    return outputs[0] if outputs else None
+# Accessed on the ASGI event loop only. A file can be claimed exactly once.
+_READY: dict[str, tuple[Path, asyncio.TimerHandle]] = {}
+CLAIM_TIMEOUT = 300
+
+
+def publish(path: Path) -> None:
+    file_id = path.parent.name
+
+    def expire() -> None:
+        if _READY.pop(file_id, None):
+            delete_job_dir(file_id)
+
+    timer = asyncio.get_running_loop().call_later(CLAIM_TIMEOUT, expire)
+    _READY[file_id] = (path, timer)
 
 
 def delete_job_dir(file_id: str) -> None:
@@ -46,17 +55,26 @@ def _not_found() -> JSONResponse:
     )
 
 
+class OneShotFile(FileResponse):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            # Always send the full file, even if a browser requests a range.
+            headers = [(k, v) for k, v in scope["headers"] if k.lower() != b"range"]
+            await super().__call__({**scope, "headers": headers}, receive, send)
+        finally:
+            delete_job_dir(Path(self.path).parent.name)
+
+
 @router.get("/api/files/{file_id}")
-def serve_file(file_id: str) -> Response:
-    # Strict id check doubles as path-traversal protection.
+async def serve_file(file_id: str) -> Response:
     if not _FILE_ID_RE.fullmatch(file_id):
         return _not_found()
-    path = find_output_file(file_id)
-    if path is None:
+    ready = _READY.pop(file_id, None)
+    if not ready:
         return _not_found()
-    return FileResponse(
-        path,
-        filename=path.name,
-        media_type="application/octet-stream",
-        background=BackgroundTask(delete_job_dir, file_id),
+    path, timer = ready
+    timer.cancel()
+    return OneShotFile(
+        path, filename=path.name, media_type="application/octet-stream",
+        headers={"Accept-Ranges": "none", "Cache-Control": "no-store"},
     )

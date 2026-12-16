@@ -5,6 +5,7 @@ export interface FormatOption {
 }
 
 export interface VideoInfo {
+  channel?: string | null;
   title: string | null;
   thumbnail: string | null;
   duration: number | null;
@@ -32,6 +33,7 @@ export interface ProgressMessage {
   downloaded_bytes: number;
   total_bytes: number | null;
   percent: number | null;
+  estimated?: boolean;
   speed: number | null;
   eta: number | null;
 }
@@ -67,6 +69,7 @@ export type JobPhase =
   | "complete";
 
 export interface JobState {
+  size?: number;
   mode: Mode;
   phase: JobPhase;
   stream: "video" | "audio" | null;

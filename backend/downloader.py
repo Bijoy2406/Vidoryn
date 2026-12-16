@@ -103,6 +103,7 @@ def _curate(info: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "title": info.get("title"),
+        "channel": info.get("channel") or info.get("uploader"),
         "thumbnail": info.get("thumbnail"),
         "duration": info.get("duration"),
         "video_options": video_options,
@@ -130,6 +131,7 @@ def build_progress_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
         "downloaded_bytes": downloaded,
         "total_bytes": total,
         "percent": percent,
+        "estimated": bool(total and not hook_data.get("total_bytes")),
         "speed": hook_data.get("speed"),
         "eta": hook_data.get("eta"),
     }
